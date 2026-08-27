@@ -333,7 +333,12 @@ func notFoundHandler() errchain.HandlerFunc {
 		w.Header().Set("Content-Type", contentType)
 		// The SPA shell must stay fresh enough to pick up new deploys quickly,
 		// but a short freshness window lets repeat visits skip the round trip.
-		if strings.HasSuffix(requestedPath, ".html") || strings.HasPrefix(contentType, "text/html") {
+		// Build assets under /_nuxt/ carry a content hash in their filename, so
+		// they can be cached forever: a new deploy changes the URL, not the bytes.
+		switch {
+		case strings.HasPrefix(requestedPath, "/_nuxt/"):
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		case strings.HasSuffix(requestedPath, ".html") || strings.HasPrefix(contentType, "text/html"):
 			w.Header().Set("Cache-Control", "public, max-age=60")
 		}
 		if encoding != "" {
