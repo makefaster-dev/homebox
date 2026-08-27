@@ -331,6 +331,11 @@ func notFoundHandler() errchain.HandlerFunc {
 
 		contentType := mime.TypeByExtension(filepath.Ext(requestedPath))
 		w.Header().Set("Content-Type", contentType)
+		// The SPA shell must stay fresh enough to pick up new deploys quickly,
+		// but a short freshness window lets repeat visits skip the round trip.
+		if strings.HasSuffix(requestedPath, ".html") || strings.HasPrefix(contentType, "text/html") {
+			w.Header().Set("Cache-Control", "public, max-age=60")
+		}
 		if encoding != "" {
 			w.Header().Set("Content-Encoding", encoding)
 			w.Header().Add("Vary", "Accept-Encoding")
