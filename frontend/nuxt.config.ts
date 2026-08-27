@@ -1,4 +1,10 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineNuxtConfig } from "nuxt/config";
+
+// Inlined into <head> below: the theme must be set before first paint, and
+// inlining the tiny script avoids a parser-blocking network request.
+const setThemeScript = readFileSync(fileURLToPath(new URL("./public/set-theme.js", import.meta.url)), "utf8");
 
 // https://v3.nuxtjs.org/api/configuration/nuxt.config
 export default defineNuxtConfig({
@@ -61,7 +67,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      script: [{ src: "/set-theme.js" }],
+      script: [{ innerHTML: setThemeScript }],
     },
   },
 
