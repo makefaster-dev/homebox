@@ -68,7 +68,9 @@ function getLocaleForDate(): Locale | undefined {
       dateLocale = undefined;
     } else {
       import("date-fns/locale").then(Locales => {
-        dateLocale = (Locales as Record<string, Locale | undefined>)[lang + region] ?? (Locales as Record<string, Locale | undefined>)[lang];
+        dateLocale =
+          (Locales as Record<string, Locale | undefined>)[lang + region] ??
+          (Locales as Record<string, Locale | undefined>)[lang];
       });
     }
   }
