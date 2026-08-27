@@ -65,6 +65,17 @@ export default defineNuxtConfig({
     },
   },
 
+  hooks: {
+    // Do not emit <link rel="prefetch"> hints for the entire dynamic-import
+    // graph: dozens of low-priority chunk fetches compete with the resources
+    // the first paint actually waits on.
+    "build:manifest"(manifest) {
+      for (const key in manifest) {
+        manifest[key].prefetch = false;
+      }
+    },
+  },
+
   css: ["@/assets/css/main.css"],
 
   pwa: {
