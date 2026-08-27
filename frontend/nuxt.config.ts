@@ -4,6 +4,10 @@ import { defineNuxtConfig } from "nuxt/config";
 export default defineNuxtConfig({
   ssr: false,
 
+  // Static boot shell painted before the app bundle mounts: replicates the
+  // entry page's brand header so the largest paint does not wait on JS.
+  spaLoadingTemplate: "./spa-loading-template.html",
+
   components: {
     dirs: [],
   },
