@@ -1,6 +1,5 @@
 <script setup lang="ts">
-  import { computed } from "vue";
-  import * as Locales from "date-fns/locale";
+  import { computed, onMounted, ref } from "vue";
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
   import { Label } from "@/components/ui/label";
   import { fmtDate } from "~~/composables/use-formatters";
@@ -8,12 +7,18 @@
 
   const preferences = useViewPreferences();
 
-  const locales = Object.values(Locales).map(l => {
-    return {
-      code: l.code,
-      name: new Intl.DisplayNames([preferences.value.language ?? "en-US"], { type: "language" }).of(l.code) ?? l.code,
-      localName: new Intl.DisplayNames([l.code], { type: "language" }).of(l.code) ?? l.code,
-    };
+  // The date-fns locale catalog is only needed to enumerate override options,
+  // so it loads after mount instead of riding in the route bundle.
+  const locales = ref<{ code: string; name: string; localName: string }[]>([]);
+  onMounted(async () => {
+    const Locales = await import("date-fns/locale");
+    locales.value = Object.values(Locales).map(l => {
+      return {
+        code: l.code,
+        name: new Intl.DisplayNames([preferences.value.language ?? "en-US"], { type: "language" }).of(l.code) ?? l.code,
+        localName: new Intl.DisplayNames([l.code], { type: "language" }).of(l.code) ?? l.code,
+      };
+    });
   });
 
   defineProps({

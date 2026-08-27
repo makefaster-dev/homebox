@@ -1,7 +1,5 @@
-import { format, formatDistance } from "date-fns";
+import { format, formatDistance, type Locale } from "date-fns";
 import { reactive } from "vue";
-/* eslint import/namespace: ['error', { allowComputed: true }] */
-import * as Locales from "date-fns/locale";
 import { isDateOnlyString, parseDateOnly } from "~/lib/datelib/dateOnly";
 import { fmtCurrency, fmtCurrencyAsync } from "./utils";
 
@@ -54,11 +52,29 @@ export function getLocaleCode() {
   return ($i18nGlobal?.locale?.value as string) ?? "en-US";
 }
 
-function getLocaleForDate() {
+// The date-fns locale catalog is heavy, so it stays in its own lazy chunk:
+// formatting falls back to the default English locale until the active
+// locale's data arrives, then re-renders pick it up.
+let dateLocale: Locale | undefined;
+let dateLocaleLoadedFor = "";
+
+function getLocaleForDate(): Locale | undefined {
   const localeCode = getLocaleCode();
-  const lang = localeCode.length > 1 ? localeCode.substring(0, 2) : localeCode;
-  const region = localeCode.length > 2 ? localeCode.substring(3) : "";
-  return Locales[(lang + region) as keyof typeof Locales] ?? Locales[lang as keyof typeof Locales] ?? Locales.enUS;
+  if (dateLocaleLoadedFor !== localeCode) {
+    dateLocaleLoadedFor = localeCode;
+    const lang = localeCode.length > 1 ? localeCode.substring(0, 2) : localeCode;
+    const region = localeCode.length > 2 ? localeCode.substring(3) : "";
+    if (lang === "en" && (region === "" || region === "US")) {
+      dateLocale = undefined;
+    } else {
+      import("date-fns/locale").then(Locales => {
+        dateLocale =
+          (Locales as Record<string, Locale | undefined>)[lang + region] ??
+          (Locales as Record<string, Locale | undefined>)[lang];
+      });
+    }
+  }
+  return dateLocale;
 }
 
 export function fmtDate(

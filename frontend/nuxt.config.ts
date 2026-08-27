@@ -1,8 +1,18 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineNuxtConfig } from "nuxt/config";
+
+// Inlined into <head> below: the theme must be set before first paint, and
+// inlining the tiny script avoids a parser-blocking network request.
+const setThemeScript = readFileSync(fileURLToPath(new URL("./public/set-theme.js", import.meta.url)), "utf8");
 
 // https://v3.nuxtjs.org/api/configuration/nuxt.config
 export default defineNuxtConfig({
   ssr: false,
+
+  // Static boot shell painted before the app bundle mounts: replicates the
+  // entry page's brand header so the largest paint does not wait on JS.
+  spaLoadingTemplate: "./spa-loading-template.html",
 
   components: {
     dirs: [],
@@ -40,6 +50,12 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    // Emit .gz/.br siblings for the generated static assets so the Go server
+    // can serve precompressed bytes with Content-Encoding negotiation.
+    compressPublicAssets: {
+      gzip: true,
+      brotli: true,
+    },
     devProxy: {
       "/api": {
         target: "http://localhost:7745/api",
@@ -51,7 +67,18 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      script: [{ src: "/set-theme.js" }],
+      script: [{ innerHTML: setThemeScript }],
+    },
+  },
+
+  hooks: {
+    // Do not emit <link rel="prefetch"> hints for the entire dynamic-import
+    // graph: dozens of low-priority chunk fetches compete with the resources
+    // the first paint actually waits on.
+    "build:manifest"(manifest) {
+      for (const key in manifest) {
+        manifest[key].prefetch = false;
+      }
     },
   },
 

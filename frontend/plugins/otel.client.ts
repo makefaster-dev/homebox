@@ -6,7 +6,6 @@
  * by querying the /api/v1/status endpoint.
  */
 
-import { initializeOTel } from "~~/lib/otel";
 import { usePublicApi } from "~~/composables/use-api";
 
 // Timeout for the status API call to prevent blocking the app
@@ -68,7 +67,9 @@ export default defineNuxtPlugin(async () => {
     debug: otelDebug,
   };
 
-  // Initialize OpenTelemetry
+  // Initialize OpenTelemetry. The SDK is imported lazily so its weight stays
+  // out of the entry bundle for the (default) case where telemetry is off.
+  const { initializeOTel } = await import("~~/lib/otel");
   initializeOTel(otelConfig);
 
   return {

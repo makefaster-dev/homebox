@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"mime"
 	"net/http"
 	"net/url"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/hay-kot/httpkit/errchain"
@@ -299,30 +301,60 @@ func registerMimes() {
 // notFoundHandler perform the main logic around handling the internal SPA embed and ensuring that
 // the client side routing is handled correctly.
 func notFoundHandler() errchain.HandlerFunc {
-	tryRead := func(fs embed.FS, prefix, requestedPath string, w http.ResponseWriter) error {
-		f, err := fs.Open(path.Join(prefix, requestedPath))
+	// openEncoded prefers a precompressed sibling (.br, then .gz) of the
+	// requested file when the client accepts that encoding. The build emits
+	// these siblings next to each compressible asset, so serving them costs
+	// no CPU at request time.
+	openEncoded := func(fs embed.FS, fullPath, acceptEncoding string) (iofs.File, string, error) {
+		for _, enc := range [...]struct{ name, ext string }{{"br", ".br"}, {"gzip", ".gz"}} {
+			if !strings.Contains(acceptEncoding, enc.name) {
+				continue
+			}
+			if f, err := fs.Open(fullPath + enc.ext); err == nil {
+				return f, enc.name, nil
+			}
+		}
+		f, err := fs.Open(fullPath)
+		return f, "", err
+	}
+
+	tryRead := func(fs embed.FS, prefix, requestedPath string, w http.ResponseWriter, r *http.Request) error {
+		f, encoding, err := openEncoded(fs, path.Join(prefix, requestedPath), r.Header.Get("Accept-Encoding"))
 		if err != nil {
 			return err
 		}
 		defer func() { _ = f.Close() }()
 
-		stat, _ := f.Stat()
-		if stat.IsDir() {
+		if stat, err := f.Stat(); err == nil && stat.IsDir() {
 			return ErrDir
 		}
 
 		contentType := mime.TypeByExtension(filepath.Ext(requestedPath))
 		w.Header().Set("Content-Type", contentType)
+		// The SPA shell must stay fresh enough to pick up new deploys quickly,
+		// but a short freshness window lets repeat visits skip the round trip.
+		// Build assets under /_nuxt/ carry a content hash in their filename, so
+		// they can be cached forever: a new deploy changes the URL, not the bytes.
+		switch {
+		case strings.HasPrefix(requestedPath, "/_nuxt/"):
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		case strings.HasSuffix(requestedPath, ".html") || strings.HasPrefix(contentType, "text/html"):
+			w.Header().Set("Cache-Control", "public, max-age=60")
+		}
+		if encoding != "" {
+			w.Header().Set("Content-Encoding", encoding)
+			w.Header().Add("Vary", "Accept-Encoding")
+		}
 		_, err = io.Copy(w, f)
 		return err
 	}
 
 	return func(w http.ResponseWriter, r *http.Request) error {
-		err := tryRead(public, "static/public", r.URL.Path, w)
+		err := tryRead(public, "static/public", r.URL.Path, w, r)
 		if err != nil {
 			// Fallback to the index.html file.
 			// should succeed in all cases.
-			err = tryRead(public, "static/public", "index.html", w)
+			err = tryRead(public, "static/public", "index.html", w, r)
 			if err != nil {
 				return err
 			}
