@@ -40,6 +40,12 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    // Emit .gz/.br siblings for the generated static assets so the Go server
+    // can serve precompressed bytes with Content-Encoding negotiation.
+    compressPublicAssets: {
+      gzip: true,
+      brotli: true,
+    },
     devProxy: {
       "/api": {
         target: "http://localhost:7745/api",
