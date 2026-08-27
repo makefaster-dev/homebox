@@ -3,10 +3,12 @@ import type { CompileError, MessageContext } from "vue-i18n";
 import { createI18n } from "vue-i18n";
 import { IntlMessageFormat } from "intl-messageformat";
 
-export default defineNuxtPlugin(({ vueApp }) => {
+export default defineNuxtPlugin(async ({ vueApp }) => {
+  const loaders = localeLoaders();
+
   function checkDefaultLanguage() {
     let matched = null;
-    const languages = Object.getOwnPropertyNames(messages());
+    const languages = Object.getOwnPropertyNames(loaders);
     const matching = navigator.languages.filter(lang => languages.some(l => l.toLowerCase() === lang.toLowerCase()));
     if (matching.length > 0) {
       matched = matching[0];
@@ -21,24 +23,50 @@ export default defineNuxtPlugin(({ vueApp }) => {
     }
     return matched;
   }
+
+  const loadMessages = async (code: string) => {
+    const mod: any = await loaders[code]();
+    return mod.default ?? mod;
+  };
+
   const preferences = useViewPreferences();
+  const locale = preferences.value.language || checkDefaultLanguage() || "en";
+
+  // Only the active locale (plus the fallback) is loaded at boot; the other
+  // catalogs stay in their own lazy chunks. Every locale still gets an entry
+  // so the full list remains visible to pickers via availableLocales.
+  const messages: Record<string, any> = {};
+  for (const code of Object.keys(loaders)) {
+    messages[code] = {};
+  }
+  messages.en = await loadMessages("en");
+  if (locale !== "en" && loaders[locale]) {
+    messages[locale] = await loadMessages(locale);
+  }
+
+  const loaded = new Set(["en", locale]);
+
   const i18n = createI18n({
     fallbackLocale: "en",
     globalInjection: true,
     legacy: false,
-    locale: preferences.value.language || checkDefaultLanguage() || "en",
+    locale,
     messageCompiler,
-    messages: messages(),
+    messages,
   });
   vueApp.use(i18n);
 
   watch(
     () => preferences.value.language,
-    language => {
+    async language => {
       if (!language) {
         return;
       }
 
+      if (!loaded.has(language) && loaders[language]) {
+        loaded.add(language);
+        i18n.global.setLocaleMessage(language, await loadMessages(language));
+      }
       i18n.global.locale.value = language;
     }
   );
@@ -50,14 +78,14 @@ export default defineNuxtPlugin(({ vueApp }) => {
   };
 });
 
-export const messages = () => {
-  const messages: Record<string, any> = {};
-  const modules = import.meta.glob("~//locales/**.json", { eager: true });
+export const localeLoaders = () => {
+  const loaders: Record<string, () => Promise<any>> = {};
+  const modules = import.meta.glob("~//locales/**.json");
   for (const path in modules) {
     const key = path.slice(9, -5);
-    messages[key] = modules[path];
+    loaders[key] = modules[path] as () => Promise<any>;
   }
-  return messages;
+  return loaders;
 };
 
 export const messageCompiler: (
